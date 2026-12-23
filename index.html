@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop shelves in 3D</title>
+<meta name="claude:search" content="An interactive 3D model of a clothing shop's shelves, showing what goes on each row of the front shelves, the back shelf and the counter. Drag to turn it, pinch or scroll to zoom, and tap a stack to see the item, row and access tier. Switch between product colors and access-tier colors, and jump to staff, customer, top or back-room views. A 3D planogram or store layout viewer.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f9,#111418);--ink:light-dark(#15181d,#eef1f4);--mute:light-dark(#5b6470,#9aa3ad);--line:light-dark(#d9dde3,#2a3038);--card:light-dark(#ffffff,#1a1f26);--acc:#e6261f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
+</head>
+<body>
+<style>
+header{padding:16px 16px 8px;max-width:1240px;margin:auto}
+h1{font-size:clamp(24px,4vw,36px);line-height:1.05;margin:0 0 4px;font-weight:800}
+header p{margin:0;color:var(--mute);font-size:15px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:8px 16px;max-width:1240px;margin:auto}
+.bar span{color:var(--mute);font-size:14px;align-self:center;margin-right:4px}
+button{font:600 15px Figtree,system-ui,sans-serif;min-height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+</style>
+<header>
+<h1>Your shop shelves in 3D</h1>
+<p>Drag to turn, pinch or scroll to zoom, tap any stack to see what it is. Lane widths are to scale with the shelf, so a crowded row shows up as thin stripes.</p>
+</header>
+<div class="bar" role="group" aria-label="Color by">
+<span>Color by</span>
+<button id="mProd" aria-pressed="true">Product color</button>
+<button id="mTier" aria-pressed="false">Access tier</button>
+</div>
+<div class="bar" role="group" aria-label="Viewpoint">
+<span>View</span>
+<button data-v="staff">Staff, behind counter</button>
+<button data-v="cust">Customer</button>
+<button data-v="top">From above</button>
+<button data-v="back">Storeroom</button>
+</div>
+
+<style>
+#wrap{position:relative;max-width:1240px;margin:8px auto 0;height:min(72vh,720px);min-height:420px}
+#c{width:100%;height:100%;display:block;touch-action:none;border-block:1px solid var(--line)}
+#load{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute)}
+#info{position:absolute;left:12px;bottom:12px;right:12px;max-width:460px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:15px;box-shadow:0 4px 16px #0002}
+#info b{display:block;font-size:17px}
+#info small{color:var(--mute)}
+#legend{padding:12px 16px 4px;max-width:1240px;margin:auto;font-size:14px;background:var(--bg)}
+#legend h2{font-size:17px;margin:0 0 8px}
+#legend h3{font-size:13px;color:var(--mute);font-weight:600;margin:10px 0 6px}
+#legend div{display:flex;flex-wrap:wrap;gap:6px 16px}
+#legend span{white-space:nowrap}
+#legend i{display:inline-block;width:16px;height:16px;border-radius:4px;vertical-align:-3px;margin-right:6px;box-shadow:inset 0 0 0 1px #0003}
+.note{max-width:1240px;margin:auto;padding:12px 16px 32px;color:var(--mute);font-size:14px}
+</style>
+<div id="wrap">
+<canvas id="c" aria-label="3D model of the shop shelves"></canvas>
+<div id="load">Loading the 3D model…</div>
+<div id="info"><b>Tap a stack</b><small>Each lane is one color of one item, two dozens deep: fast sizes in front, slower sizes of the same color behind.</small></div>
+</div>
+<div id="legend"></div>
+<p class="note">Room size and shelf lengths are estimates from your 2D plan (long wall about 4.2 m, short wall about 2.9 m, back shelf about 6 m). Each row is 70 cm high and 60 cm deep. The storeroom has shelves on all four walls (A to D, starting by the door to the shop), with the sacks in one block in the middle. Shelf tops hold sealed bundles, as in your photos.</p>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const C = {
+  white:'#f4f4f2', black:'#1d1d1f', red:'#d62828', green:'#2a9d4b', yellow:'#f6d32d', royal:'#1f3fa8',
+  khaki:'#b9a77a', babypink:'#f4b6c8', hotpink:'#e83e8c', sky:'#7cc4ec', cream:'#efe3c8',
+  lpurple:'#b99be0', dpurple:'#5b2c83', ash:'#b8bcc2', orange:'#f28c28', lemon:'#b5e04a',
+  wine:'#7b1e33', army:'#5a6b3a', navy:'#1c2a4a', beige:'#d8c3a0', ocean:'#1f7fb4',
+  lkhaki:'#cdbb8f', dkhaki:'#8a7748', denim:'#3d5a80', kraft:'#b08a5a', neon:'#d9f02b',
+  grey:'#8a8f96', maroon:'#6d1a24', mixed:'#9b8fb0', floral:'#e07a5f', pegs:'#9ad1c8', box:'#a88b66'
+};
+const TIER = {'A+':'#1f9e5a', A:'#8cc63f', B:'#f2b134', C:'#94a0ad', D:'#5f6670'};
+const LEG = [
+  ['Product colors: each block is one lane, one color of one item', [['white','White'],['cream','Milk / cream'],['beige','Beige'],['yellow','Yellow'],['lemon','Lemon green'],['orange','Orange'],['babypink','Baby pink'],['hotpink','Hot pink'],['red','Red'],['wine','Wine red'],['maroon','Maroon (school sweaters)'],['lpurple','Light purple'],['dpurple','Dark purple'],['sky','Sky blue'],['royal','Royal blue'],['navy','Navy blue'],['denim','Denim (jeans)'],['green','Green'],['army','Army green'],['khaki','Khaki'],['lkhaki','Light khaki'],['dkhaki','Dark khaki'],['ash','Light ash'],['grey','Grey (hoodies)'],['black','Black']]],
+  ['Special blocks', [['mixed','Mixed colors in one lane (a brand or a reserve)'],['floral','Flowered shirts'],['neon','Reflective vests'],['pegs','Newborn sets and pegs'],['kraft','Sealed wholesale bundles and bales'],['box','Boxes, sandals, packing']]],
+  ['In the room', [['#e9c46a','Counter'],['#c9b458','Sacks in the storeroom'],['#a8dcbf','Clear aisle'],['#9c7b55','Shelf wood']]]
+];
+const TIERTXT = {'A+':'A+ · no ladder, prime reach', A:'A · no ladder, bend down', B:'B · ladder, but in the sales area', C:'C · storeroom, no ladder', D:'D · storeroom or shelf top, ladder'};
+
+const rn = ['red','green','yellow','royal','khaki','babypink','hotpink','sky','cream','lpurple','dpurple','ash','orange','lemon','wine','army'];
+const rnName = {red:'Red',green:'Green',yellow:'Yellow',royal:'Dark royal blue',khaki:'Khaki',babypink:'Baby pink',hotpink:'Hot pink',sky:'Sky blue',cream:'Milk/cream',lpurple:'Light purple',dpurple:'Dark purple',ash:'Light ash',orange:'Orange',lemon:'Lemon green',wine:'Wine red',army:'Army green',black:'Black',white:'White'};
+const menRN = [];
+rn.forEach(k => { menRN.push(['Men SS RN · ' + rnName[k] + ' · Shuttle', k]); menRN.push(['Men SS RN · ' + rnName[k] + ' · WhatsApp', k]); });
+const kidsRN = ['green','yellow','royal','khaki','babypink','sky','cream','lpurple','dpurple','ash','black','orange','lemon','wine'].map(k => ["Kids SS RN · " + rnName[k], k]);
+
+const SHELVES = [
+ { name:'Front shelf · long wall', start:[-2.2,0.31], dir:[1,0], normal:[0,1], len:4.2, top:[['Top · sealed bundles · Men SS RN White','white',3],['Top · sealed bundles · Men SS RN Black','black',3],['Top · sealed bundles · Men SS polo White DTM','white',2]], rows:[
+   {t:'A', items:[['Hoodie high quality · White (L–4XL)','white',2],['Hoodie high quality · Black (L–4XL)','black',2],['Men LS RN · White · elastic cuff','white'],['Men LS RN · White · open cuff','white'],['Men LS RN · Black · elastic cuff','black'],['Men LS RN · Black · open cuff','black']]},
+   {t:'A+', note:'Crowded: 46 lanes on about 4.2 m. If it does not fit, move the slowest RN colors to row 4.', items: menRN.concat([['Men SS polo · White, black collar','white'],['Men SS polo · White black','white'],['Men SS polo · White green','white'],['Men SS polo · White ocean blue','white'],['Men SS polo · White royal blue (overstock, one lane)','white'],['Men SS polo · Orange DTM','orange'],['Men SS polo · Beige DTM','beige'],['Men SS polo · Light ash DTM','ash'],['Men SS polo · Wine red DTM','wine'],['Men SS polo · Royal blue DTM','royal'],['Men SS polo · Red DTM','red'],['Men SS polo · Green DTM','green'],['Men SS polo · Red black','red'],['Men SS polo · Yellow DTM','yellow']])},
+   {t:'A+', items:[['Men SS RN · White · Shuttle (XL–3XL in front)','white',2],['Men SS RN · White · WhatsApp (XL–3XL in front)','white',2],['Men SS RN · Black · Shuttle','black',2],['Men SS RN · Black · WhatsApp','black',2],['Men SS polo · White DTM (L–XXL in front)','white',2],['Men SS polo · Black DTM','black'],['Men SS polo · Navy blue DTM','navy'],['Men SS polo · Beige black','beige'],['Men SS polo · Cream black','cream']]},
+   {t:'B', items:[['Men SS polo · Baby pink DTM','babypink'],['Men SS polo · Baby pink black','babypink'],['Men SS polo · Hot pink DTM','hotpink'],['Men SS polo · Hot pink black','hotpink'],['Men SS polo · Light purple DTM','lpurple'],['Men SS polo · Light purple black','lpurple'],['Men SS polo · Dark purple DTM','dpurple'],['Men SS polo · Dark purple black','dpurple'],['Men SS polo · Yellow black','yellow'],['Men SS polo · Sky blue DTM (almost out)','sky',0.5],['Men SS polo · Sky blue white','sky'],['Men SS polo · Sky blue black','sky'],['Men SS polo · Cream DTM (almost out)','cream',0.5],['Men SS polo · Royal blue white','royal'],['Men SS polo · Royal blue black','royal'],['Men SS polo · Green white','green'],['Men SS polo · Green black','green'],['Men SS polo · Wine red black','wine'],['Men SS polo · Orange black','orange'],['Men SS polo · Light ash black','ash'],['Men SS polo · MAXI brand','mixed',2],['Men SS polo · KAF brand','mixed',2],['Men LS RN · other colors','mixed',2]]},
+   {t:'B', items:[['Plain shirts · sample or bundle of 10 per quality','white',2],['Skirts · sample or bundle of 10 per quality','navy',2],['Jeans · sample or bundle of 10 per quality','denim',2],['School sweaters · one sample per color','maroon',2],['Soccer uniforms · one set each','green',2],['Flowered shirt · sample','floral'],['Reflective vest · sample','neon']]}
+ ]},
+ { name:'Front shelf · short wall', start:[2.95,0.35], dir:[0,1], normal:[-1,0], len:2.85, top:[['Top · sealed bundles · Kids SS RN White','white'],['Top · sealed bundles · Kids SS RN Red','red']], rows:[
+   {t:'A', items:[['Sublimation paper','white',3],['Caps','navy',3],['Scarves','wine',3]]},
+   {t:'A+', items:[["Kids SS polo · White",'white',2],["Kids SS polo · White, one-line collar",'white'],["Kids SS polo · White body, black collar",'white'],["Kids SS polo · Black",'black'],["Kids SS polo · Red",'red'],["Kids SS polo · Cream",'cream'],["Kids SS polo · Sky blue",'sky'],["Kids SS polo · Khaki",'khaki'],["Kids SS polo · Light ash",'ash'],["Kids SS polo · Yellow (almost out)",'yellow',0.5]]},
+   {t:'A+', items: kidsRN.concat([["Kids SS RN · White (widest lane)",'white',2],["Kids SS RN · Red (Christmas, nearest the counter)",'red',2]])},
+   {t:'B', items:[['Men LS polo · White DTM (elastic and open cuff lanes)','white'],['Men LS polo · Black DTM','black'],['Men LS polo · Navy blue DTM','navy'],['Men LS polo · Red DTM','red'],['Men LS polo · Cream DTM','cream'],['Men LS polo · Beige DTM','beige'],['Men LS polo · Royal blue DTM','royal'],['Men LS polo · Light ash DTM','ash'],['Men LS polo · Yellow DTM','yellow'],['Jacket · Light khaki (XL–4XL)','lkhaki'],['Jacket · Dark khaki','dkhaki'],['Jacket · Navy blue','navy'],['Jacket · Royal blue','royal'],['Jacket · Red','red']]},
+   {t:'B', items:[['Hoodie high quality · grey','grey'],['Hoodie high quality · navy','navy'],['Hoodie high quality · red','red'],['Hoodie high quality · maroon','maroon'],['Hoodie high quality · green','green'],['Hoodie high quality · royal blue','royal'],['Hoodie high quality · beige','beige'],['Hoodie high quality · pink','babypink'],['Hoodie high quality · yellow','yellow'],['Hoodie SENGANI · White','white'],['Hoodie SENGANI · Black','black']]}
+ ]},
+ { name:'Storeroom · wall A (by the door)', start:[3.0,-0.31], dir:[-1,0], normal:[0,-1], len:6.0, top:[['Top · sealed wholesale bundles','kraft',3]], rows:[
+   {t:'C', items:[['Reserve · Men SS RN White','white',2],['Reserve · Men SS RN Black','black',2]]},
+   {t:'C', items:[['Reserve · Men SS polo White DTM','white',2],['Reserve · Kids SS RN Red','red'],['Reserve · Kids SS RN White','white']]},
+   {t:'C', items:[['Overstock · Men SS polo White royal blue','white',2],["Kids LS RN · available colors",'mixed',2]]},
+   {t:'D', items:[['Reserve · Hoodies','grey'],['Reserve · Jackets','dkhaki']]},
+   {t:'D', items:[['SENGANI hoodies · reserve','grey']]}
+ ]},
+ { name:'Storeroom · wall B', start:[-3.2,-0.65], dir:[0,-1], normal:[1,0], len:3.0, rows:[
+   {t:'C', items:[['Reserve · Men SS RN other colors','mixed']]},
+   {t:'C', items:[['Reserve · Men SS polo other colors','mixed']]},
+   {t:'C', items:[['Reserve · Men LS RN','mixed'],['Reserve · Men LS polo','mixed']]},
+   {t:'D', items:[['School sweaters · stock','maroon']]},
+   {t:'D', items:[['Soccer uniforms','green']]}
+ ]},
+ { name:'Storeroom · wall C (far)', start:[-2.9,-4.0], dir:[1,0], normal:[0,1], len:5.8, top:[['Top · sealed wholesale bundles','kraft',3]], rows:[
+   {t:'C', items:[['Plain shirts · wholesale (out of the sacks)','white',2],['Jeans · wholesale','denim',2]]},
+   {t:'C', items:[['Skirts · wholesale','navy',2],["Men's tracksuits · wholesale",'black',2],["Kids' tracksuits · wholesale",'royal',2]]},
+   {t:'C', items:[['Flowered shirts','floral'],['Reflective vests','neon']]},
+   {t:'D', items:[['Wholesale overflow','kraft']]},
+   {t:'D', items:[]}
+ ]},
+ { name:'Storeroom · wall D', start:[3.2,-3.7], dir:[0,1], normal:[-1,0], len:2.6, rows:[
+   {t:'C', items:[['Sell-out · ISAKA hoodies','grey'],['Sell-out · other items','mixed']]},
+   {t:'C', items:[['Sell-out · newborn sets and pegs','pegs'],['Sell-out · sandals','box']]},
+   {t:'C', items:[['Reserve · Kids SS polo','mixed'],['Reserve · Kids SS RN other colors','mixed']]},
+   {t:'D', items:[['Empty boxes','box']]},
+   {t:'D', items:[['Packing material','box']]}
+ ]}
+];
+
+const cv = document.getElementById('c'), wrap = document.getElementById('wrap'), info = document.getElementById('info');
+if (!window.THREE) { document.getElementById('load').textContent = 'The 3D library could not load. Check your connection and reload.'; }
+else {
+document.getElementById('load').remove();
+const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+const renderer = new THREE.WebGLRenderer({canvas: cv, antialias: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(50, 1, 0.05, 100);
+cam.position.set(-4.6, 4.6, 7.4);
+const ctl = new THREE.OrbitControls(cam, cv);
+ctl.target.set(0, 1.2, 0); ctl.enableDamping = true; ctl.maxPolarAngle = Math.PI * 0.495; ctl.minDistance = 1; ctl.maxDistance = 20;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8070, 0.85));
+const sun = new THREE.DirectionalLight(0xffffff, 0.55); sun.position.set(4, 9, 6); scene.add(sun);
+
+const floorMat = new THREE.MeshLambertMaterial({color: 0xd8d2c6});
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(9, 14), floorMat);
+floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, -0.3); scene.add(floor);
+
+const wood = new THREE.MeshLambertMaterial({color: 0x9c7b55});
+const panel = new THREE.MeshLambertMaterial({color: 0xcfc6b6});
+const packs = [];
+const matCache = {};
+const mat = hex => matCache[hex] || (matCache[hex] = new THREE.MeshLambertMaterial({color: hex}));
+
+function label(text, x, y, z, size, bg, top) {
+  const c = document.createElement('canvas'), g = c.getContext('2d'), f = 48;
+  g.font = `600 ${f}px Figtree, system-ui, sans-serif`;
+  const w = Math.ceil(g.measureText(text).width) + 32;
+  c.width = w; c.height = f + 24;
+  g.font = `600 ${f}px Figtree, system-ui, sans-serif`;
+  g.fillStyle = bg || 'rgba(20,24,29,0.85)';
+  g.beginPath(); g.roundRect ? g.roundRect(0, 0, w, c.height, 14) : g.rect(0, 0, w, c.height); g.fill();
+  g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(text, 16, c.height / 2 + 2);
+  const t = new THREE.CanvasTexture(c); t.minFilter = THREE.LinearFilter;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({map: t, depthTest: true}));
+  s.scale.set(size * w / c.height, size, 1); s.position.set(x, y, z); s.renderOrder = 10;
+  scene.add(s); return s;
+}
+
+const RH = 0.7, DEPTH = 0.6, BASE = 0.08;
+SHELVES.forEach(sh => {
+  const [sx, sz] = sh.start, [dx, dz] = sh.dir, [nx, nz] = sh.normal;
+  const rot = -Math.atan2(dz, dx);
+  const at = (a, o, y) => new THREE.Vector3(sx + dx * a + nx * o, y, sz + dz * a + nz * o);
+  const put = (geo, m, a, o, y) => { const me = new THREE.Mesh(geo, m); me.position.copy(at(a, o, y)); me.rotation.y = rot; scene.add(me); return me; };
+  put(new THREE.BoxGeometry(sh.len, 5 * RH + BASE, 0.03), panel, sh.len / 2, -DEPTH / 2, (5 * RH + BASE) / 2);
+  [0, sh.len].forEach(a => put(new THREE.BoxGeometry(0.04, 5 * RH + BASE, DEPTH), wood, a, 0, (5 * RH + BASE) / 2));
+  for (let r = 0; r <= 5; r++) put(new THREE.BoxGeometry(sh.len, 0.03, DEPTH), wood, sh.len / 2, 0, BASE + r * RH);
+  label(sh.name, at(sh.len / 2, 0.1, 0).x, 5 * RH + (sh.name.startsWith('Storeroom') ? 1.45 : 0.95), at(sh.len / 2, 0.1, 0).z, 0.26, null, true);
+  sh.rows.forEach((row, r) => {
+    const y0 = BASE + r * RH + 0.015;
+    const lp = at(-0.02, DEPTH / 2 + 0.05, y0 + 0.35);
+    const tag = label('R' + (r + 1) + ' · ' + row.t, lp.x, lp.y, lp.z, 0.13, TIER[row.t]);
+    const total = row.items.reduce((s, it) => s + (it[2] || 1), 0);
+    if (!total) return;
+    const unit = sh.len / total; let a = 0;
+    row.items.forEach(it => {
+      const w = unit * (it[2] || 1), hex = C[it[1]] || C.mixed;
+      [0.15, -0.15].forEach((off, k) => {
+        const h = it[1] === 'kraft' ? 0.6 : 0.42 - k * 0.04;
+        const m = put(new THREE.BoxGeometry(Math.max(w - 0.015, 0.02), h, 0.27), mat(hex), a + w / 2, off, y0 + h / 2);
+        m.userData = {label: it[0], shelf: sh.name, row: r + 1, tier: row.t, hex, note: row.note, front: k === 0};
+        packs.push(m);
+      });
+      a += w;
+    });
+  });
+  if (sh.top) {
+    const yT = BASE + 5 * RH + 0.03, tot = sh.top.reduce((s, it) => s + (it[2] || 1), 0), u = sh.len / tot; let a = 0;
+    sh.top.forEach(it => {
+      const w = u * (it[2] || 1), hex = C[it[1]];
+      const m = put(new THREE.BoxGeometry(w - 0.03, 0.55, 0.55), mat(hex), a + w / 2, 0, yT + 0.275);
+      m.userData = {label: it[0], shelf: sh.name, row: 'top (ladder)', tier: 'D', hex, front: true, top: true};
+      packs.push(m); a += w;
+    });
+  }
+});
+
+// mannequins with dresses (right side, near the counter)
+const skin = new THREE.MeshLambertMaterial({color: 0xe8d5c0});
+[[2.45, 3.65, 0xd62828, 1], [2.45, 4.25, 0xf4f4f2, 1], [2.05, 3.95, 0xb5e0a0, 0.7]].forEach(([x, z, col, k]) => {
+  const g = new THREE.Group();
+  const dress = new THREE.Mesh(new THREE.ConeGeometry(0.28 * k, 0.9 * k, 20), mat('#' + col.toString(16).padStart(6, '0')));
+  dress.position.y = 0.55 * k; g.add(dress);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.1 * k, 16, 12), skin); head.position.y = 1.12 * k; g.add(head);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.09 * k, 0.12 * k, 0.25 * k, 12), skin); body.position.y = 0.98 * k; g.add(body);
+  g.position.set(x, 0.1, z); scene.add(g);
+  dress.userData = {label: 'Mannequin · Christmas dress' + (k < 1 ? ' (child)' : ''), shelf: 'Mannequins', row: '-', tier: 'A+', hex: '#d62828', front: true, top: true};
+  packs.push(dress);
+});
+label('Mannequins · dresses', 2.3, 1.55, 3.95, 0.13);
+// hanging rail on the left wall
+const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 2.0, 8), wood);
+rail.rotation.x = Math.PI / 2; rail.position.set(-2.75, 1.7, 1.6); scene.add(rail);
+['#e07a5f', '#d62828', '#f28c28', '#7cc4ec', '#e83e8c', '#f4f4f2', '#e07a5f', '#5b2c83'].forEach((col, i) => {
+  const h = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.9, 0.34), mat(col));
+  h.position.set(-2.75, 1.22, 0.75 + i * 0.24); scene.add(h);
+  h.userData = {label: i % 3 === 0 ? 'Hanging · flowered shirt' : 'Hanging · dress', shelf: 'Left wall rail', row: '-', tier: 'A+', hex: col, front: true, top: true};
+  packs.push(h);
+});
+label('Rail · dresses, flowered shirts', -2.75, 2.0, 1.6, 0.13);
+// storeroom: sacks on one wall only, clear aisle
+const sackMat = [mat('#e8e2d0'), mat('#c9b458'), mat('#8fa38a')];
+for (let i = 0; i < 24; i++) {
+  const col = i % 4, row = Math.floor(i / 4) % 2, lay = Math.floor(i / 8);
+  const sk = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.45, 0.65), sackMat.at(i % 3));
+  sk.position.set(-1.45 + col * 0.95, 0.23 + lay * 0.46, -1.8 - row * 0.7); scene.add(sk);
+  sk.userData = {label: 'Sack block · wholesale bales, labels facing out', sack: true}; packs.push(sk);
+}
+label('Sacks: one block in the middle', 0, 1.75, -2.15, 0.15);
+const aisleMat = new THREE.MeshBasicMaterial({color: 0x1f9e5a, transparent: true, opacity: 0.18});
+[[0, -1.05, 5.8, 0.8], [0, -3.3, 5.8, 0.8], [-2.45, -2.15, 0.8, 1.5], [2.45, -2.15, 0.8, 1.5]].forEach(([x, z, w, d]) => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), aisleMat); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.01, z); scene.add(m);
+});
+label('Clear aisle all around, 80 cm', 0, 0.16, -3.3, 0.13, 'rgba(31,158,90,0.85)');
+
+// counter
+const counter = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.0, 0.6), new THREE.MeshLambertMaterial({color: 0xe9c46a}));
+counter.position.set(-0.1, 0.5, 3.15); scene.add(counter);
+counter.userData = {label: 'Counter: no shelves. Keep only carrier bags, receipts and the day\'s small items inside', shelf: 'Counter', counter: true};
+packs.push(counter);
+const cLab = label('Counter · bags and receipts only', -0.1, 1.12, 3.15, 0.15);
+label('Sales floor (staff side)', -0.1, 0.16, 1.7, 0.18, 'rgba(20,24,29,0.55)');
+label('Customers', -0.1, 0.16, 4.2, 0.18, 'rgba(20,24,29,0.55)');
+
+
+let mode = 'prod';
+function paint() {
+  packs.forEach(p => { if (p.userData.counter || p.userData.sack || p.userData.shelf === 'Mannequins' || p.userData.shelf === 'Left wall rail') return; p.material = mat(mode === 'tier' ? TIER[p.userData.tier] : p.userData.hex); });
+  const lg = document.getElementById('legend');
+  const sw = (c, t) => `<span><i style="background:${C[c] || c}"></i>${t}</span>`;
+  lg.innerHTML = mode === 'tier'
+    ? '<h2>What the colors mean: access tiers</h2><div>' + Object.keys(TIER).map(k => sw(TIER[k], TIERTXT[k])).join('') + '</div>'
+    : '<h2>What the colors mean</h2>' + LEG.map(([h, list]) => `<h3>${h}</h3><div>${list.map(([c, t]) => sw(c, t)).join('')}</div>`).join('');
+}
+const bP = document.getElementById('mProd'), bT = document.getElementById('mTier');
+bP.onclick = () => { mode = 'prod'; bP.setAttribute('aria-pressed', 'true'); bT.setAttribute('aria-pressed', 'false'); paint(); };
+bT.onclick = () => { mode = 'tier'; bT.setAttribute('aria-pressed', 'true'); bP.setAttribute('aria-pressed', 'false'); paint(); };
+
+const VIEWS = {
+  staff: [[-1.9, 1.75, 2.55], [1.2, 1.3, 0.7]],
+  cust: [[-0.4, 2.3, 7.8], [0.3, 1.5, 1.0]],
+  top: [[0.01, 11, 0.6], [0, 0, 0.2]],
+  back: [[0.4, 9.5, 1.2], [0, 0.2, -2.4]]
+};
+let fly = null;
+document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
+  const [p, t] = VIEWS[b.dataset.v];
+  fly = {p0: cam.position.clone(), t0: ctl.target.clone(), p1: new THREE.Vector3(...p), t1: new THREE.Vector3(...t), s: performance.now()};
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) fly.s -= 1e4;
+});
+
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let sel = null, down = null;
+const hl = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({color: 0xffffff, wireframe: true}));
+hl.visible = false; scene.add(hl);
+cv.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+cv.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+  const r = cv.getBoundingClientRect();
+  ptr.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ptr, cam);
+  const hit = ray.intersectObjects(packs)[0];
+  if (!hit) return;
+  const d = hit.object.userData; sel = hit.object;
+  hl.visible = !d.counter;
+  if (!d.counter) { hl.position.copy(sel.position); hl.rotation.copy(sel.rotation); hl.scale.copy(new THREE.Vector3(sel.geometry.parameters.width + 0.01, sel.geometry.parameters.height + 0.01, sel.geometry.parameters.depth + 0.01)); }
+  const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  info.innerHTML = d.counter ? `<b>${esc(d.label)}</b><small>Dresses are on the mannequins beside it; red and white kids' T-shirts are on short wall row 3.</small>`
+    : d.sack ? `<b>${esc(d.label)}</b><small>Sacks stay in this one zone, labels facing out, with a clear aisle in front of the shelves.</small>` : `<b>${esc(d.label)}</b>${esc(d.shelf)} · ${d.top ? 'Top of the shelf, ladder' : 'Row ' + d.row} · ${esc(TIERTXT[d.tier])}<br><small>${d.front ? 'Front of the lane: fast sizes' : 'Back of the lane: slower sizes of the same color'}${d.note ? '. ' + esc(d.note) : ''}</small>`;
+});
+
+function size() { const w = wrap.clientWidth, h = wrap.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+const ro = new ResizeObserver(size); ro.observe(wrap); size();
+function bg() { scene.background = new THREE.Color(dark() ? 0x161b21 : 0xeef0f3); floorMat.color.set(dark() ? 0x3a3631 : 0xd8d2c6); }
+const mo = new MutationObserver(bg); mo.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+bg(); paint();
+
+function loop(now) {
+  if (fly) {
+    let k = Math.min((now - fly.s) / 900, 1); k = k < 0.5 ? 2 * k * k : 1 - ((-2 * k + 2) ** 2) / 2;
+    cam.position.lerpVectors(fly.p0, fly.p1, k); ctl.target.lerpVectors(fly.t0, fly.t1, k);
+    if (k >= 1) fly = null;
+  }
+  cLab.visible = cam.position.distanceTo(cLab.position) > 2.2;
+  ctl.update(); renderer.render(scene, cam); requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+}
+}
+</script>
+</body>
+</html>
